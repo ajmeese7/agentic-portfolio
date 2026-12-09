@@ -1,5 +1,6 @@
 "use client";
 
+import { Lexer, type Token } from "marked";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
 type Msg = { role: "user" | "assistant"; content: string };
@@ -29,34 +30,43 @@ function pickPrompts(): string[] {
   return copy.slice(0, VISIBLE_PROMPTS);
 }
 
-// Inline markdown links only: `[label](https://… | mailto:…)`. Anything else
-// streams through as plain text. Partial matches mid-stream stay as raw text
-// until the closing paren arrives, then snap to an anchor on the next tick.
-const MD_LINK_RE = /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+)\)/g;
+// Render supported Markdown tokens as React elements and keep raw text for
+// everything else, including HTML and incomplete formatting during streaming.
+function renderInline(tokens: Token[]): ReactNode[] {
+  let offset = 0;
+  return tokens.map((token) => {
+    const key = offset;
+    offset += token.raw.length;
 
-function renderInline(text: string): ReactNode[] {
-  const out: ReactNode[] = [];
-  let cursor = 0;
-  let key = 0;
-  for (const match of text.matchAll(MD_LINK_RE)) {
-    const start = match.index ?? 0;
-    if (start > cursor) out.push(text.slice(cursor, start));
-    const [, label, href] = match;
-    out.push(
+    if (token.type === "escape") return token.text;
+    if (!("tokens" in token) || !token.tokens) return token.raw;
+
+    if (token.type === "strong") {
+      return <strong key={key}>{renderInline(token.tokens)}</strong>;
+    }
+    if (token.type === "em") {
+      return <em key={key}>{renderInline(token.tokens)}</em>;
+    }
+    if (
+      token.type !== "link" ||
+      !token.raw.startsWith("[") ||
+      !/^(https?:\/\/|mailto:)/i.test(token.href)
+    ) {
+      return token.raw;
+    }
+
+    return (
       <a
-        key={key++}
-        href={href}
+        key={key}
+        href={token.href}
         target="_blank"
         rel="noreferrer noopener"
         className="text-accent underline underline-offset-2 hover:no-underline"
       >
-        {label}
-      </a>,
+        {renderInline(token.tokens)}
+      </a>
     );
-    cursor = start + match[0].length;
-  }
-  if (cursor < text.length) out.push(text.slice(cursor));
-  return out;
+  });
 }
 
 interface ChatProps {
@@ -169,7 +179,9 @@ export function Chat({ onResponseComplete }: ChatProps = {}) {
                     : ""
                 }
               >
-                {m.role === "assistant" ? renderInline(m.content) : m.content}
+                {m.role === "assistant"
+                  ? renderInline(Lexer.lexInline(m.content, { gfm: false }))
+                  : m.content}
               </span>
             </div>
           ))}
