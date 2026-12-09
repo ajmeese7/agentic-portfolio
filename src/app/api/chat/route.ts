@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { CHAT_STARTERS } from "@/content/chat-prompts";
 import {
   buildSystemPrompt,
   type ChatMessage,
@@ -35,6 +36,16 @@ const textHeaders = {
   "cache-control": "no-store",
 };
 
+const REPLY_TTL_MS = 60 * 60 * 1_000;
+type CachedReply = { text: string; expiresAt: number };
+let starterCache = { context: "", replies: new Map<string, CachedReply>() };
+
+function getCachedReply(replies: Map<string, CachedReply>, starter: string): string | undefined {
+  const reply = replies.get(starter);
+  if (reply && reply.expiresAt > Date.now()) return reply.text;
+  replies.delete(starter);
+}
+
 export async function POST(req: Request) {
   let body: unknown;
   try {
@@ -57,12 +68,37 @@ export async function POST(req: Request) {
   const system = await buildSystemPrompt();
   const upstream: ChatMessage[] = [{ role: "system", content: system }, ...trimmed];
 
+  // Only public, context-free questions can share a reply across visitors.
+  const first = trimmed[0];
+  const starter =
+    messages.length === 1 && first?.role === "user" && CHAT_STARTERS.includes(first.content)
+      ? first.content
+      : undefined;
+  let replies: Map<string, CachedReply> | undefined;
+  if (starter) {
+    const context = JSON.stringify([system, cfg.baseUrl, cfg.model, cfg.disableThinking]);
+    if (starterCache.context !== context) {
+      starterCache = { context, replies: new Map() };
+    }
+    replies = starterCache.replies;
+    const cached = getCachedReply(replies, starter);
+    if (cached !== undefined) return new Response(cached, { headers: textHeaders });
+  }
+
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       const encoder = new TextEncoder();
+      let text = "";
+      let complete = false;
       try {
-        for await (const delta of streamChat(cfg, upstream)) {
+        for await (const delta of streamChat(cfg, upstream, () => {
+          complete = true;
+        })) {
           controller.enqueue(encoder.encode(delta));
+          if (replies) text += delta;
+        }
+        if (replies && starter && complete && text.trim() && !getCachedReply(replies, starter)) {
+          replies.set(starter, { text, expiresAt: Date.now() + REPLY_TTL_MS });
         }
       } catch (err) {
         controller.enqueue(encoder.encode(`\n\n[${describeUpstreamError(err)}]`));

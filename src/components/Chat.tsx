@@ -2,27 +2,14 @@
 
 import { Lexer, type Token } from "marked";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { CHAT_STARTERS } from "@/content/chat-prompts";
 
 type Msg = { role: "user" | "assistant"; content: string };
 
-// Pool of conversation starters. All should be answerable from
-// src/content/profile.md so the model doesn't refuse. Three are picked at
-// random on each page load. Keep prompts short and uniform so the chip row
-// reads as one tidy line instead of a ragged wrap.
-const PROMPT_POOL = [
-  "Tell me about your projects",
-  "What are you building?",
-  "Pitch me on readme-ascii",
-  "Where can I find your work?",
-  "How was the avatar built?",
-  "What is termblog?",
-  "What problems excite you?",
-  "What's your local LLM work?",
-];
 const VISIBLE_PROMPTS = 3;
 
 function pickPrompts(): string[] {
-  const copy = PROMPT_POOL.slice();
+  const copy = CHAT_STARTERS.slice();
   for (let i = copy.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [copy[i], copy[j]] = [copy[j], copy[i]];
@@ -79,7 +66,7 @@ export function Chat({ onResponseComplete }: ChatProps = {}) {
   const [input, setInput] = useState("");
   // Render a stable subset on the server so SSR + first hydration match;
   // the effect below shuffles client-side after mount.
-  const [prompts, setPrompts] = useState<string[]>(PROMPT_POOL.slice(0, VISIBLE_PROMPTS));
+  const [prompts, setPrompts] = useState<string[]>(CHAT_STARTERS.slice(0, VISIBLE_PROMPTS));
   const scrollerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {

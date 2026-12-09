@@ -212,6 +212,7 @@ export function describeUpstreamError(err: unknown): string {
 export async function* streamChat(
   cfg: LlmConfig,
   messages: ChatMessage[],
+  onComplete?: () => void,
 ): AsyncGenerator<string, void, unknown> {
   const res = await fetch(`${cfg.baseUrl}/chat/completions`, {
     method: "POST",
@@ -239,6 +240,8 @@ export async function* streamChat(
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  let finishReason: string | undefined;
+  let streamError = false;
 
   while (true) {
     const { value, done } = await reader.read();
@@ -251,15 +254,23 @@ export async function* streamChat(
       buffer = buffer.slice(nl + 1);
       if (!line.startsWith("data:")) continue;
       const payload = line.slice(5).trim();
-      if (payload === "[DONE]") return;
+      if (payload === "[DONE]") {
+        if (finishReason === "stop" && !streamError) onComplete?.();
+        return;
+      }
       try {
         const parsed = JSON.parse(payload) as {
-          choices?: { delta?: { content?: string } }[];
+          choices?: { delta?: { content?: string }; finish_reason?: string | null }[];
+          error?: unknown;
         };
-        const delta = parsed.choices?.[0]?.delta?.content;
+        if (parsed.error) streamError = true;
+        const choice = parsed.choices?.[0];
+        if (choice?.finish_reason) finishReason = choice.finish_reason;
+        const delta = choice?.delta?.content;
         if (delta) yield delta;
       } catch {
-        // ignore malformed chunks
+        // Keep streaming to the visitor, but the reply may be incomplete.
+        streamError = true;
       }
     }
   }
