@@ -28,7 +28,7 @@ export function Hero({ banner }: HeroProps) {
           <TalkingHeadAscii ref={avatarRef} />
         </div>
 
-        <div className="lg:col-start-1 lg:row-start-2">
+        <div className="lg:col-start-1 lg:row-start-2" data-nosnippet="">
           <Chat onResponseComplete={handleResponseComplete} />
         </div>
       </div>

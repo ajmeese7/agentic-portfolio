@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Geist_Mono } from "next/font/google";
-import { siteGraph } from "@/lib/identity";
+import { SITE_DESCRIPTION, siteGraph } from "@/lib/identity";
 import "./globals.css";
 
 const geistMono = Geist_Mono({
@@ -8,7 +8,6 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-const DESCRIPTION = "making complex systems work smarter.";
 const OG_IMAGE = {
   url: "/og-avatar.png",
   width: 1200,
@@ -18,7 +17,7 @@ const OG_IMAGE = {
 
 export const metadata: Metadata = {
   title: "Aaron Meese",
-  description: DESCRIPTION,
+  description: SITE_DESCRIPTION,
   metadataBase: new URL("https://meese.dev"),
   keywords: [
     "Aaron Meese",
@@ -34,7 +33,7 @@ export const metadata: Metadata = {
   },
   openGraph: {
     title: "Aaron Meese",
-    description: DESCRIPTION,
+    description: SITE_DESCRIPTION,
     url: "https://meese.dev",
     siteName: "meese.dev",
     type: "website",
@@ -44,7 +43,7 @@ export const metadata: Metadata = {
   twitter: {
     card: "summary_large_image",
     title: "Aaron Meese",
-    description: DESCRIPTION,
+    description: SITE_DESCRIPTION,
     creator: "@ajmeese7",
     images: [OG_IMAGE.url],
   },
