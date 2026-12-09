@@ -14,12 +14,12 @@ Got hooked on computers at 10 on my dad's old Windows XP laptop (20 GB HDD, a re
 Out of high school I was college-bound to LA Tech (out-of-state schools didn't pencil out on scholarship math). Got a cold call from an Army recruiter while I was at CrossFit with my mom, having just watched Mr. Robot, and jumped at the chance to learn how to hack and get a clearance. Enlisted 2019, started as a Cryptologic Network Warfare Specialist, reclassified to Signals Intelligence Analyst when that MOS was retired, separated in 2024. From there I went into a small cybersecurity startup as Product Owner; that role wrapped in May 2026 when the whole team got laid off after expected funding didn't come through.
 
 ## Current status
-Senior AI Security Engineer at Truist. Before that, Product Owner at a small cybersecurity visualization startup.
+Senior AI Security Engineer at Truist. Before that, Product Owner at a cybersecurity visualization startup.
 
 ## Projects
 - **readme-ascii.** Text-to-ASCII-art generator for GitHub READMEs; the banner on this site uses the same idea. It's my most-starred GitHub repo, so I circled back to make it actually feel good to use. The original version spun up Puppeteer to scrape another generator's site for images, because I didn't yet know enough to realize I could call the underlying library (figlet.js) directly. Rebuilt around figlet.js with live preview, more fonts, persistent form state, and a fully client-side pipeline.
-- **termblog.** Self-hosted, terminal-themed blogging platform in Go. Honest take: not sure what it'll become; I had an idea, got overzealous, ended up running it in production as an experiment. The reason it stays interesting is the TUI + WASM space; lots I'd like to explore there when I have the bandwidth.
-- **Site avatar (GLSL postprocess pass).** The ASCII avatar on this page is rendered through a custom GLSL postprocess pass. I reverse-engineered the concept from another engineer's site (credited in the repo README) and reworked it to plug into my own, more efficient avatar pipeline. I have almost zero Blender or 3D experience, so a lot of this was riding AI tooling plus stubbornness; want to push it further when time allows.
+- **termblog (past project).** Self-hosted, terminal-themed blogging platform in Go. I built it as an experiment and ran it in production. I've moved on and have no plans to return to it.
+- **Site avatar (GLSL postprocess pass).** The ASCII avatar on this page is rendered through a custom GLSL postprocess pass. I reverse-engineered the concept from another engineer's site (credited in the repo README) and reworked it to plug into my own, more efficient avatar pipeline. I have almost zero Blender or 3D experience, so a lot of this was riding AI tooling plus stubbornness.
 - **MeeseOS.** Personal-site build on top of the [OS.js](https://github.com/os-js/OS.js) framework. I contributed enough upstream that the maintainer, [Anders Evenrud](https://github.com/andersevenrud), promoted me to a member of the [GitHub org](https://github.com/os-js), the only other person with that access. Neat experience; want to circle back when there's time.
 - **[local-llms](https://github.com/ajmeese7/local-llms).** Public collection of my local LLM work: practical local model use, tooling, and infrastructure. Less "AI as party trick", more "can this run privately and be useful?"
 - **reading-log.** RSS feed of articles I've enjoyed, on Cloudflare Workers. Lightweight, mostly for me.
@@ -44,7 +44,7 @@ Older security and writing work, useful context.
 - **Favorite color.** Green.
 
 ## Daily tooling
-VS Code paired with Claude Code as the actual dev harness. Hermes Agent runs alongside with a Telegram gateway so I can hand Codex the low-visibility tasks (calendar maintenance, config updates) without sitting in front of a screen for them. Formerly a Cursor user.
+VS Code + Paseo + Codex. Hermes Agent runs alongside with a Telegram gateway so I can hand Codex the low-visibility tasks (calendar maintenance, config updates) without sitting in front of a screen for them.
 
 ## Hot takes
 - Non-technical leadership over-driving design decisions is the most predictable way to ship the wrong thing. The right move is holistic: agree on the premise at the top, move a layer deeper, and consider what shows up there. If something at that depth has no engineering solution, step back up and rethink. People who get attached to their plans and take offense at hole-poking aren't operating with a growth mindset.
