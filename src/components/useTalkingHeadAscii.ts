@@ -151,6 +151,7 @@ interface TalkingHeadInstance {
     onProgress?: (e: ProgressEvent) => void,
   ) => Promise<void>;
   speakAudio: (payload: SpeakAudioPayload) => void;
+  dispose: () => void;
 }
 
 interface TalkingHeadCtor {
@@ -292,6 +293,7 @@ export function useTalkingHeadAscii(settings: AsciiSettings): UseTalkingHeadAsci
         setStatus({ kind: "loading", pct: 0 });
 
         const mod = await import("@met4citizen/talkinghead");
+        if (disposed) return;
         const TalkingHead = mod.TalkingHead as unknown as TalkingHeadCtor;
 
         // The TalkingHead container IS the visible canvas host now —
@@ -349,7 +351,8 @@ export function useTalkingHeadAscii(settings: AsciiSettings): UseTalkingHeadAsci
         //    jawOpen, mouthSmileLeft, mouthSmileRight.
         //  - Compress before shipping: `gltfpack -cc -tc` for meshopt + KTX2.
         //    The uncompressed Blender export is ~13 MB and not acceptable.
-        await head.showAvatar(
+        const canvas = head.renderer.domElement;
+        const avatarLoad = head.showAvatar(
           {
             url: "/avatar.glb",
             body: "M",
@@ -358,11 +361,20 @@ export function useTalkingHeadAscii(settings: AsciiSettings): UseTalkingHeadAsci
             baseline: AVATURN_BASELINE,
           },
           (e: ProgressEvent) => {
-            if (e.lengthComputable) {
+            if (!disposed && e.lengthComputable) {
               setStatus({ kind: "loading", pct: (e.loaded / e.total) * 100 });
             }
           },
         );
+        cleanups.push(() => {
+          canvas.remove();
+          // TalkingHead may still need its renderer while loading the model.
+          const disposeHead = () => head.dispose();
+          void avatarLoad
+            .then(disposeHead, disposeHead)
+            .catch((err) => console.error("[talkinghead-ascii] dispose failed", err));
+        });
+        await avatarLoad;
         if (disposed) return;
 
         // PBR → Lambert: dodges the Mesa/llvmpipe + HDR envmap crash and
@@ -390,7 +402,6 @@ export function useTalkingHeadAscii(settings: AsciiSettings): UseTalkingHeadAsci
 
         tweakAnimations(head);
 
-        const canvas = head.renderer.domElement;
         canvas.style.width = "100%";
         canvas.style.height = "100%";
         canvas.style.display = "block";
