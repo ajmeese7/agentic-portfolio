@@ -1,6 +1,65 @@
-import { BlendFunction, Effect } from "postprocessing";
+import { BlendFunction, Effect, ShaderPass } from "postprocessing";
 import * as THREE from "three";
 import { buildCharacterAtlas } from "./buildCharacterAtlas";
+
+// Render one scramble value per glyph into a small texture. The main shader
+// samples it at the same cell index, so all fragments of a glyph agree.
+const SCRAMBLE_FRAGMENT = /* glsl */ `
+uniform vec2 resolution;
+uniform float uCellSize;
+uniform vec2 uMouse;
+uniform float uHoverRadius;
+uniform float uTime;
+uniform float uVelocity;
+uniform float uTrail[300];
+uniform int uTrailCount;
+
+float random(vec2 st) {
+  return fract(sin(dot(st.xy, vec2(12.9898, 78.233))) * 43758.5453123);
+}
+
+void main() {
+  vec2 pixelizedUV = gl_FragCoord.xy * uCellSize / resolution;
+  float scramble = 0.0;
+  vec2 mouseUV = vec2(uMouse.x, 1.0 - uMouse.y);
+  float aspect = resolution.x / resolution.y;
+  vec2 aspectCorrectedUV = vec2(pixelizedUV.x * aspect, pixelizedUV.y);
+  vec2 aspectCorrectedMouse = vec2(mouseUV.x * aspect, mouseUV.y);
+
+  float dist = distance(aspectCorrectedUV, aspectCorrectedMouse);
+  float effectRadius = uHoverRadius * 1.2;
+  if (dist < effectRadius) {
+    float falloff = 1.0 - smoothstep(0.0, effectRadius, dist);
+    float intensity = clamp(uVelocity * 5.0, 0.0, 1.0);
+    float noise = random(pixelizedUV + uTime * 10.0);
+    if (noise < intensity * falloff) {
+      scramble = (random(pixelizedUV * 2.0 + uTime) - 0.5) * 2.0;
+    }
+  }
+
+  for (int i = 0; i < 100; i++) {
+    if (i >= uTrailCount) break;
+    vec2 tPos = vec2(uTrail[i * 3], uTrail[i * 3 + 1]);
+    float tInt = uTrail[i * 3 + 2];
+    if (tInt < 0.01) continue;
+    vec2 trailUV = vec2(tPos.x, 1.0 - tPos.y);
+    vec2 aspectCorrectedTrail = vec2(trailUV.x * aspect, trailUV.y);
+    float tDist = distance(aspectCorrectedUV, aspectCorrectedTrail);
+    float tRadius = uHoverRadius * 0.8;
+    if (tDist < tRadius) {
+      float tFalloff = 1.0 - smoothstep(0.0, tRadius, tDist);
+      float noise = random(pixelizedUV + uTime * 20.0 + float(i));
+      if (noise < tInt * tFalloff * 0.8) {
+        float newScramble = (random(pixelizedUV * 3.0 + uTime + float(i)) - 0.5) * 2.0;
+        if (abs(newScramble) > abs(scramble)) scramble = newScramble;
+      }
+    }
+  }
+
+  // Store a signed value in an 8-bit texture with an exact neutral value.
+  gl_FragColor = vec4((128.0 + 127.0 * scramble) / 255.0, 0.0, 0.0, 1.0);
+}
+`;
 
 // Fragment shader. `inputBuffer` and `resolution` are auto-provided
 // by postprocessing's Effect base class. Don't redeclare them.
@@ -25,12 +84,8 @@ uniform vec3 uBackgroundColor;
 uniform float uBackgroundAlpha;
 uniform float uBlend;
 uniform float uReveal;
-uniform vec2 uMouse;
-uniform float uHoverRadius;
-uniform float uTime;
-uniform float uVelocity;
-uniform float uTrail[300];
-uniform int uTrailCount;
+uniform sampler2D uScrambleMap;
+uniform bool uScrambleActive;
 
 const vec2 SIZE = vec2(16.);
 const float SURFACE_LUMA_FLOOR = 0.4;
@@ -39,14 +94,11 @@ float luma(vec3 c) {
   return dot(c, vec3(0.299, 0.587, 0.114));
 }
 
-float random(vec2 st) {
-  return fract(sin(dot(st.xy, vec2(12.9898, 78.233))) * 43758.5453123);
-}
-
 void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
   vec2 cell = resolution / uCellSize;
   vec2 grid = 1.0 / cell;
-  vec2 pixelizedUV = grid * (0.5 + floor(uv / grid));
+  vec2 cellIndex = floor(uv / grid);
+  vec2 pixelizedUV = grid * (0.5 + cellIndex);
   vec4 pixelized = texture2D(inputBuffer, pixelizedUV);
 
   bool isContent = pixelized.a > 0.1;
@@ -61,44 +113,11 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
 
   float brightness = luma(pixelized.rgb);
 
-  // --- Cursor + trail scramble ---
-  float scramble = 0.0;
-  vec2 mouseUV = vec2(uMouse.x, 1.0 - uMouse.y);
-  float aspect = resolution.x / resolution.y;
-  vec2 aspectCorrectedUV = vec2(uv.x * aspect, uv.y);
-  vec2 aspectCorrectedMouse = vec2(mouseUV.x * aspect, mouseUV.y);
-
-  float dist = distance(aspectCorrectedUV, aspectCorrectedMouse);
-  float effectRadius = uHoverRadius * 1.2;
-  if (dist < effectRadius) {
-    float falloff = smoothstep(effectRadius, 0.0, dist);
-    float intensity = clamp(uVelocity * 5.0, 0.0, 1.0);
-    float noise = random(pixelizedUV + uTime * 10.0);
-    if (noise < intensity * falloff) {
-      scramble = (random(pixelizedUV * 2.0 + uTime) - 0.5) * 2.0;
-    }
+  if (uScrambleActive) {
+    vec2 scrambleUV = (cellIndex + 0.5) / ceil(cell);
+    float scramble = (texture2D(uScrambleMap, scrambleUV).r * 255.0 - 128.0) / 127.0;
+    brightness = clamp(brightness + scramble, 0.0, 1.0);
   }
-
-  for (int i = 0; i < 100; i++) {
-    if (i >= uTrailCount) break;
-    vec2 tPos = vec2(uTrail[i * 3], uTrail[i * 3 + 1]);
-    float tInt = uTrail[i * 3 + 2];
-    if (tInt < 0.01) continue;
-    vec2 trailUV = vec2(tPos.x, 1.0 - tPos.y);
-    vec2 aspectCorrectedTrail = vec2(trailUV.x * aspect, trailUV.y);
-    float tDist = distance(aspectCorrectedUV, aspectCorrectedTrail);
-    float tRadius = uHoverRadius * 0.8;
-    if (tDist < tRadius) {
-      float tFalloff = smoothstep(tRadius, 0.0, tDist);
-      float noise = random(pixelizedUV + uTime * 20.0 + float(i));
-      if (noise < tInt * tFalloff * 0.8) {
-        float newScramble = (random(pixelizedUV * 3.0 + uTime + float(i)) - 0.5) * 2.0;
-        if (abs(newScramble) > abs(scramble)) scramble = newScramble;
-      }
-    }
-  }
-
-  brightness = clamp(brightness + scramble, 0.0, 1.0);
 
   float density = mix(brightness, 1.0 - brightness, uInvertAmount);
   float characterIndex = floor((uCharactersCount - 1.0) * density);
@@ -161,6 +180,25 @@ export interface AsciiEffectOptions {
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
 export class AsciiEffect extends Effect {
+  private readonly scrambleTarget = new THREE.WebGLRenderTarget(1, 1, {
+    minFilter: THREE.NearestFilter,
+    magFilter: THREE.NearestFilter,
+    depthBuffer: false,
+  });
+  private readonly cellSize: THREE.Uniform<number>;
+  private readonly scramblePass: ShaderPass;
+  private readonly scrambleActive: THREE.Uniform<boolean>;
+  private readonly scrambleMap: THREE.Uniform<THREE.Texture | null>;
+  private readonly scrambleUniforms = {
+    resolution: new THREE.Uniform(new THREE.Vector2()),
+    uMouse: new THREE.Uniform(new THREE.Vector2(0.5, 0.5)),
+    uHoverRadius: new THREE.Uniform(0),
+    uTime: new THREE.Uniform(0),
+    uVelocity: new THREE.Uniform(0),
+    uTrail: new THREE.Uniform<Float32Array>(new Float32Array(300)),
+    uTrailCount: new THREE.Uniform(0),
+  };
+
   constructor(options: AsciiEffectOptions = {}) {
     const {
       // No leading space — the lowest density still emits a visible glyph,
@@ -182,10 +220,13 @@ export class AsciiEffect extends Effect {
       backgroundColor != null ? new THREE.Color(backgroundColor) : new THREE.Color(0x000000);
     const bgAlpha = backgroundColor != null ? 1 : 0;
 
+    const cellSizeUniform = new THREE.Uniform(cellSize);
+    const scrambleActive = new THREE.Uniform(false);
+    const scrambleMap = new THREE.Uniform<THREE.Texture | null>(null);
     const uniforms = new Map<string, THREE.Uniform<unknown>>([
       ["uCharacters", new THREE.Uniform(atlas)],
       ["uCharactersCount", new THREE.Uniform(characters.length)],
-      ["uCellSize", new THREE.Uniform(cellSize)],
+      ["uCellSize", cellSizeUniform],
       ["uInvertAmount", new THREE.Uniform(invert ? 1 : 0)],
       ["uColor", new THREE.Uniform(new THREE.Color(color))],
       ["uColorMode", new THREE.Uniform(colored ? 1 : 0)],
@@ -193,34 +234,54 @@ export class AsciiEffect extends Effect {
       ["uBackgroundAlpha", new THREE.Uniform(bgAlpha)],
       ["uBlend", new THREE.Uniform(blend)],
       ["uReveal", new THREE.Uniform(1)],
-      ["uMouse", new THREE.Uniform(new THREE.Vector2(0.5, 0.5))],
-      ["uHoverRadius", new THREE.Uniform(hoverRadius)],
-      ["uTime", new THREE.Uniform(0)],
-      ["uVelocity", new THREE.Uniform(0)],
-      ["uTrail", new THREE.Uniform(new Float32Array(300))],
-      ["uTrailCount", new THREE.Uniform(0)],
+      ["uScrambleActive", scrambleActive],
+      ["uScrambleMap", scrambleMap],
     ]);
 
     super("ASCIIEffect", FRAGMENT, {
       blendFunction: BlendFunction.SET,
       uniforms,
     });
+    this.cellSize = cellSizeUniform;
+    this.scrambleActive = scrambleActive;
+    this.scrambleMap = scrambleMap;
+    this.scrambleUniforms.uHoverRadius.value = hoverRadius;
+    this.scramblePass = new ShaderPass(
+      new THREE.ShaderMaterial({
+        vertexShader: "void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }",
+        fragmentShader: SCRAMBLE_FRAGMENT,
+        uniforms: { ...this.scrambleUniforms, uCellSize: cellSizeUniform },
+        blending: THREE.NoBlending,
+        depthTest: false,
+        depthWrite: false,
+      }),
+    );
+  }
+
+  override update(renderer: THREE.WebGLRenderer, inputBuffer: THREE.WebGLRenderTarget): void {
+    const { resolution, uTrailCount, uVelocity } = this.scrambleUniforms;
+    this.scrambleActive.value = uTrailCount.value > 0 || uVelocity.value > 0;
+    if (!this.scrambleActive.value) return;
+
+    const { width, height } = inputBuffer;
+    const cellSize = this.cellSize.value;
+    resolution.value.set(width, height);
+    this.scrambleTarget.setSize(Math.ceil(width / cellSize), Math.ceil(height / cellSize));
+    this.scramblePass.render(renderer, null, this.scrambleTarget);
+    this.scrambleMap.value = this.scrambleTarget.texture;
   }
 
   setMouse(x: number, y: number): void {
-    (this.uniforms.get("uMouse")?.value as THREE.Vector2).set(x, y);
+    this.scrambleUniforms.uMouse.value.set(x, y);
   }
   setVelocity(v: number): void {
-    const u = this.uniforms.get("uVelocity");
-    if (u) u.value = v;
+    this.scrambleUniforms.uVelocity.value = v;
   }
   setHoverRadius(r: number): void {
-    const u = this.uniforms.get("uHoverRadius");
-    if (u) u.value = r;
+    this.scrambleUniforms.uHoverRadius.value = r;
   }
   setCellSize(s: number): void {
-    const u = this.uniforms.get("uCellSize");
-    if (u) u.value = s;
+    this.cellSize.value = s;
   }
   setColor(c: string): void {
     (this.uniforms.get("uColor")?.value as THREE.Color).set(c);
@@ -257,13 +318,10 @@ export class AsciiEffect extends Effect {
     if (u) u.value = clamp01(b);
   }
   setTime(t: number): void {
-    const u = this.uniforms.get("uTime");
-    if (u) u.value = t;
+    this.scrambleUniforms.uTime.value = t;
   }
   setTrail(buf: Float32Array, count: number): void {
-    const trail = this.uniforms.get("uTrail");
-    const trailCount = this.uniforms.get("uTrailCount");
-    if (trail) trail.value = buf;
-    if (trailCount) trailCount.value = count;
+    this.scrambleUniforms.uTrail.value = buf;
+    this.scrambleUniforms.uTrailCount.value = count;
   }
 }
